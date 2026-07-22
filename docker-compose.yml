@@ -1,0 +1,20 @@
+services:
+  segmentation:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - SAM2_MODEL_ID=facebook/sam2-hiera-large
+      - DEVICE=cuda
+    volumes:
+      - hf-cache:/data/hf-cache
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  hf-cache:

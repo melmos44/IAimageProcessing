@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.pt
+*.pth
+.pytest_cache/
+.DS_Store
+hf-cache/
