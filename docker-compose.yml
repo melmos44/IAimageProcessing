@@ -5,9 +5,14 @@ services:
       - "8000:8000"
     environment:
       - SAM2_MODEL_ID=facebook/sam2-hiera-large
+      - GROUNDING_DINO_MODEL_ID=IDEA-Research/grounding-dino-base
+      - CLIP_MODEL_ID=openai/clip-vit-large-patch14
+      - SR_MODEL_ID=caidas/swin2SR-classical-sr-x2-64
       - DEVICE=cuda
+      - FEEDBACK_DIR=/data/feedback
     volumes:
       - hf-cache:/data/hf-cache
+      - feedback:/data/feedback
     deploy:
       resources:
         reservations:
@@ -18,3 +23,4 @@ services:
 
 volumes:
   hf-cache:
+  feedback:

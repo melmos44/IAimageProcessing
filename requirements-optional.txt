@@ -1,0 +1,4 @@
+# Dépendances lourdes/optionnelles, activées à la demande.
+# DeepForest (détection d'arbres) tire torch + pandas + une release de poids.
+-r requirements.txt
+deepforest>=1.4

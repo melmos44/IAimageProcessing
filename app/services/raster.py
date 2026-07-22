@@ -1,3 +1,6 @@
+import base64
+import io
+
 import numpy as np
 import rasterio
 from rasterio.features import shapes as rio_shapes
@@ -49,3 +52,46 @@ def mask_to_geojson(mask: np.ndarray, transform, crs) -> dict:
         "features": features,
         "coordinate_system": "EPSG:4326" if crs is not None else "pixel",
     }
+
+
+def labelmap_to_geojson(label_map: np.ndarray, class_names: list[str], transform, crs) -> dict:
+    """Vectorize an integer class map (one polygon set per class)."""
+    features = []
+    coordinate_system = "EPSG:4326" if crs is not None else "pixel"
+    for class_id, class_name in enumerate(class_names):
+        class_mask = label_map == class_id
+        if not class_mask.any():
+            continue
+        fc = mask_to_geojson(class_mask, transform, crs)
+        for feature in fc["features"]:
+            feature["properties"]["class_id"] = class_id
+            feature["properties"]["class"] = class_name
+            features.append(feature)
+    return {
+        "type": "FeatureCollection",
+        "features": features,
+        "coordinate_system": coordinate_system,
+        "classes": class_names,
+    }
+
+
+def array_to_png_base64(image: np.ndarray) -> str:
+    """Encode an RGB uint8 array as a base64 PNG data payload."""
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.fromarray(image.astype(np.uint8)).save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def scale_transform(transform, factor: float):
+    """Adjust an affine transform after up/downscaling pixels by `factor`.
+
+    A 2x super-resolution halves the ground size of each pixel, so the
+    output stays correctly georeferenced.
+    """
+    if transform is None:
+        return None
+    from rasterio.transform import Affine
+
+    return transform * Affine.scale(1.0 / factor)

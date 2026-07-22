@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IA Image Processing — segmentation & édition</title>
+<style>
+  :root {
+    --bg: #12160f; --panel: #1a1f16; --line: #2c352a;
+    --ink: #e7eadf; --muted: #94a086; --accent: #6fc2ce; --accent-ink: #08151a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    line-height: 1.5;
+  }
+  header { padding: 22px 24px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 1.15rem; letter-spacing: .01em; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: .85rem; }
+  main { display: grid; grid-template-columns: 360px 1fr; gap: 0; min-height: calc(100vh - 70px); }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  .controls { padding: 20px 24px; border-right: 1px solid var(--line); }
+  .canvas { padding: 20px 24px; overflow: auto; }
+  label { display: block; font-size: .75rem; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted); margin: 16px 0 6px; }
+  input[type=file], input[type=text], select, textarea {
+    width: 100%; background: var(--panel); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px;
+    font-size: .9rem; font-family: inherit;
+  }
+  textarea { resize: vertical; min-height: 60px; }
+  .seg { display: flex; gap: 6px; margin-top: 8px; }
+  .seg button {
+    flex: 1; background: var(--panel); color: var(--muted);
+    border: 1px solid var(--line); border-radius: 6px; padding: 8px;
+    cursor: pointer; font-size: .82rem;
+  }
+  .seg button.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.run {
+    width: 100%; margin-top: 18px; background: var(--accent); color: var(--accent-ink);
+    border: none; border-radius: 6px; padding: 12px; font-size: .95rem;
+    font-weight: 600; cursor: pointer;
+  }
+  button.run:disabled { opacity: .5; cursor: not-allowed; }
+  .hint { color: var(--muted); font-size: .78rem; margin-top: 6px; }
+  .imgwrap { position: relative; display: inline-block; max-width: 100%; }
+  .imgwrap img { max-width: 100%; display: block; border: 1px solid var(--line); border-radius: 6px; }
+  .imgwrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .status { margin-top: 14px; font-size: .82rem; color: var(--muted); white-space: pre-wrap; }
+  .decision { background: var(--panel); border: 1px solid var(--line);
+    border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 12px;
+    margin-top: 14px; font-size: .82rem; }
+  .decision b { color: var(--accent); }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--muted); font-size: .82rem; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px; overflow: auto; font-size: .75rem; max-height: 280px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>IA Image Processing</h1>
+  <p>Segmentation, classification &amp; édition d'images de télédétection — auto-hébergé, open source.</p>
+</header>
+<main>
+  <section class="controls">
+    <label for="file">Image (GeoTIFF, PNG, JPG)</label>
+    <input type="file" id="file" accept="image/*,.tif,.tiff" />
+
+    <label>Mode</label>
+    <div class="seg" id="modeSeg">
+      <button data-mode="agent" class="active">Agent (langage naturel)</button>
+      <button data-mode="tool">Outil précis</button>
+    </div>
+
+    <div id="agentPanel">
+      <label for="instruction">Consigne</label>
+      <textarea id="instruction" placeholder="ex. Détecte les ornières sur cette image"></textarea>
+      <div class="hint">L'agent choisit l'outil adapté à votre demande.</div>
+    </div>
+
+    <div id="toolPanel" style="display:none">
+      <label for="tool">Outil</label>
+      <select id="tool"></select>
+      <label for="params">Paramètres (JSON)</label>
+      <textarea id="params" placeholder='{"prompt": "andain"}'>{}</textarea>
+    </div>
+
+    <button class="run" id="runBtn">Lancer</button>
+    <div class="status" id="status"></div>
+    <div id="decision"></div>
+  </section>
+
+  <section class="canvas">
+    <div class="imgwrap" id="imgwrap" style="display:none">
+      <img id="preview" alt="aperçu" />
+      <svg id="overlay" preserveAspectRatio="none"></svg>
+    </div>
+    <div id="rasterOut"></div>
+    <details>
+      <summary>Réponse brute (JSON)</summary>
+      <pre id="raw"></pre>
+    </details>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let mode = "agent";
+let imgNaturalW = 0, imgNaturalH = 0;
+
+$("modeSeg").addEventListener("click", (e) => {
+  const btn = e.target.closest("button"); if (!btn) return;
+  mode = btn.dataset.mode;
+  [...$("modeSeg").children].forEach(b => b.classList.toggle("active", b === btn));
+  $("agentPanel").style.display = mode === "agent" ? "" : "none";
+  $("toolPanel").style.display = mode === "tool" ? "" : "none";
+});
+
+$("file").addEventListener("change", () => {
+  const f = $("file").files[0]; if (!f) return;
+  const url = URL.createObjectURL(f);
+  const img = $("preview");
+  img.onload = () => {
+    imgNaturalW = img.naturalWidth; imgNaturalH = img.naturalHeight;
+    $("overlay").setAttribute("viewBox", `0 0 ${imgNaturalW} ${imgNaturalH}`);
+    $("imgwrap").style.display = "inline-block";
+  };
+  img.src = url;
+});
+
+async function loadTools() {
+  try {
+    const r = await fetch("/tools"); const data = await r.json();
+    $("tool").innerHTML = data.tools.map(t => `<option value="${t.name}">${t.name} — ${t.description.slice(0,40)}…</option>`).join("");
+  } catch (e) { /* service not up yet */ }
+}
+loadTools();
+
+function drawFeatures(fc) {
+  const svg = $("overlay"); svg.innerHTML = "";
+  if (!fc.features || fc.coordinate_system !== "pixel") {
+    // Georeferenced output is in EPSG:4326 — not directly drawable over the
+    // pixel preview. Show a note; the GeoJSON is available in the raw panel.
+    $("status").textContent += "\nRésultat géoréférencé (EPSG:4326) — voir le JSON / ouvrez-le dans QGIS.";
+    return;
+  }
+  const palette = ["#6fc2ce","#e0a458","#8ec07c","#d16b6b","#a89bd6","#69b0c9"];
+  fc.features.forEach((f, i) => {
+    const g = f.geometry; if (!g || g.type !== "Polygon") return;
+    const ring = g.coordinates[0].map(p => p.join(",")).join(" ");
+    const cid = f.properties?.class_id ?? i;
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    poly.setAttribute("points", ring);
+    poly.setAttribute("fill", palette[cid % palette.length] + "55");
+    poly.setAttribute("stroke", palette[cid % palette.length]);
+    poly.setAttribute("stroke-width", "2");
+    svg.appendChild(poly);
+  });
+}
+
+$("runBtn").addEventListener("click", async () => {
+  const f = $("file").files[0];
+  if (!f) { $("status").textContent = "Choisissez d'abord une image."; return; }
+  $("runBtn").disabled = true;
+  $("status").textContent = "Traitement en cours…";
+  $("decision").innerHTML = ""; $("rasterOut").innerHTML = "";
+  const fd = new FormData();
+  fd.append("file", f);
+  let url;
+  if (mode === "agent") {
+    fd.append("instruction", $("instruction").value || "segmente tout");
+    url = "/agent";
+  } else {
+    fd.append("params", $("params").value || "{}");
+    url = "/run/" + encodeURIComponent($("tool").value);
+  }
+  try {
+    const r = await fetch(url, { method: "POST", body: fd });
+    const data = await r.json();
+    $("raw").textContent = JSON.stringify(data, null, 2);
+    if (!r.ok) { $("status").textContent = "Erreur : " + (data.detail || r.status); $("runBtn").disabled = false; return; }
+    let result = data.result || data;
+    if (data.decision) {
+      const d = data.decision;
+      $("decision").innerHTML = `<div class="decision">Outil choisi : <b>${d.tool}</b> (confiance ${(d.confidence*100).toFixed(0)}%)<br>${d.rationale}</div>`;
+    }
+    $("status").textContent = "Terminé.";
+    if (result.type === "raster" && result.image_png_base64) {
+      $("rasterOut").innerHTML = `<p style="color:var(--muted);font-size:.85rem">Image rehaussée (×${result.scale_factor}) :</p><img style="max-width:100%;border:1px solid var(--line);border-radius:6px" src="data:image/png;base64,${result.image_png_base64}" />`;
+    } else if (result.features) {
+      $("status").textContent += `\n${result.features.length} entité(s) détectée(s).`;
+      drawFeatures(result);
+    }
+  } catch (e) {
+    $("status").textContent = "Erreur réseau : " + e.message;
+  }
+  $("runBtn").disabled = false;
+});
+</script>
+</body>
+</html>
