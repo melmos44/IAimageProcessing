@@ -131,6 +131,36 @@ précise reste un modèle de segmentation fine-tuné : annotez quelques dizaines
 d'exemples, accumulez-les via `/feedback`, puis entraînez. Le service, lui,
 reste utilisable immédiatement en zero-shot en attendant.
 
+## Banc d'essai — comparer les modèles sur vos images
+
+Plutôt que choisir un modèle a priori, `benchmark/` exécute plusieurs modèles
+adaptés à la télédétection sur les **mêmes** images et les classe par
+métrique. Voir `docs/model-review.md` pour le catalogue complet (modèles
+testables en zero-shot vs nécessitant un fine-tuning).
+
+Backends intégrés, interchangeables :
+- **Détection open-vocabulary** : Grounding DINO, OWLv2
+- **Classification de scène** : CLIP, SigLIP, **RemoteCLIP** (spécialisé télédétection)
+
+```bash
+# Lister les backends et leur disponibilité
+python -m benchmark.run --list
+
+# Comparer les détecteurs sur vos ornières/andains
+python -m benchmark.run --task detection --data data/bench_ruts \
+  --prompt "ornière, andain" --out reports/detection.md
+
+# Comparer les classifieurs d'occupation du sol
+python -m benchmark.run --task classification --data data/bench_landcover \
+  --classes "forêt dense,coupe rase,chemin,eau" --out reports/landcover.md
+```
+
+Le dossier `--data` contient les images et, idéalement, un `annotations.json`
+(format dans `benchmark/datasets.py`) pour obtenir précision/rappel/F1/IoU ou
+l'exactitude. Sans annotations, le banc tourne en mode *smoke* (latence +
+comptage). Ajouter un modèle = déposer un backend dans `benchmark/backends/`
+et l'enregistrer dans `benchmark/registry.py`.
+
 ## Tests
 
 ```bash

@@ -2,3 +2,5 @@
 # DeepForest (détection d'arbres) tire torch + pandas + une release de poids.
 -r requirements.txt
 deepforest>=1.4
+# RemoteCLIP (backend de benchmark spécialisé télédétection) passe par open_clip.
+open_clip_torch>=2.24
